@@ -56,6 +56,10 @@ domain-scout scout --name "Acme Corp" --output json > results.json
 domain-scout scout --name "Cloudflare" --seed "cloudflare.com" -v
 ```
 
+The keyed adapter supports the reviewed CTScout `/scan` contracts
+`2026-09-11` and `2026-11-04`; see the
+[contract notes and release checklist](docs/ctscout-remote-contract.md).
+
 ### REST API
 
 ```bash

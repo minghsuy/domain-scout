@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -17,6 +18,8 @@ from domain_scout.sources.ctscout_remote import (
     CTScoutSchemaError,
     CTScoutSemanticFallbackUnsupportedError,
 )
+
+_REVIEWED_API_VERSIONS = ("2026-09-11", "2026-11-04")
 
 
 def _domain(**overrides: object) -> dict[str, object]:
@@ -43,7 +46,14 @@ def _body(domains: list[dict[str, object]]) -> dict[str, object]:
         "source": "warehouse",
         "match_type": "exact",
         "org_match_strategy": "substring",
+        "snapshot": "2026-09-10",
     }
+
+
+def _load_scan_fixture(api_version: str) -> dict[str, Any]:
+    path = Path(__file__).with_name("fixtures") / f"ctscout_scan_{api_version}.json"
+    fixture: dict[str, Any] = json.loads(path.read_text())
+    return fixture
 
 
 def _make_httpx_mock(
@@ -121,13 +131,15 @@ class TestCTScoutRemoteSource:
         assert evidence.ctscout_attribution.cert_volume_attribution_safe is True
 
     @pytest.mark.asyncio
-    async def test_search_by_domain_returns_records(self) -> None:
+    @pytest.mark.parametrize("api_version", _REVIEWED_API_VERSIONS)
+    async def test_search_by_domain_returns_records(self, api_version: str) -> None:
         config = ScoutConfig(ctscout_api_key="ds_free_test")
         source = CTScoutRemoteSource(config)
 
         mock_data = _body([_domain()])
         mock_data["org_match_strategy"] = "not_applicable"
-        mock_client = _make_httpx_mock(mock_data)
+        mock_data["snapshot"] = None
+        mock_client = _make_httpx_mock(mock_data, api_version=api_version)
 
         with patch(
             "domain_scout.sources.ctscout_remote.httpx.AsyncClient",
@@ -136,6 +148,10 @@ class TestCTScoutRemoteSource:
             records = await source.search_by_domain("gs.com")
 
         assert len(records) == 1
+        provenance = records[0]["ctscout_attribution"]
+        assert isinstance(provenance, dict)
+        assert provenance["api_version"] == api_version
+        assert provenance["org_match_strategy"] == "not_applicable"
         # Verify seed_domain was sent in the request body
         call_kwargs = mock_client.post.call_args
         assert call_kwargs.kwargs["json"] == {"seed_domain": ["gs.com"]}
@@ -193,10 +209,9 @@ class TestCTScoutRemoteSource:
         assert await source.get_cert_org(12345) is None
 
     @pytest.mark.asyncio
-    async def test_golden_worker_contract_fixture(self) -> None:
-        """The reviewed Worker response remains fully consumed by this adapter."""
-        fixture_path = Path(__file__).with_name("fixtures") / "ctscout_scan_2026-07-11.json"
-        fixture = json.loads(fixture_path.read_text())
+    @pytest.mark.parametrize("api_version", _REVIEWED_API_VERSIONS)
+    async def test_golden_worker_contract_fixture(self, api_version: str) -> None:
+        fixture = _load_scan_fixture(api_version)
         source = CTScoutRemoteSource(ScoutConfig(ctscout_api_key="ds_free_test"))
         mock_client = _make_httpx_mock(
             fixture["body"],
@@ -207,19 +222,40 @@ class TestCTScoutRemoteSource:
             "domain_scout.sources.ctscout_remote.httpx.AsyncClient",
             return_value=mock_client,
         ):
-            records = await source.search_by_org("Dominator")
+            records = await source.search_by_org("Example Holdings")
 
+        assert len(records) == 1
+        assert records[0]["org_name"] == "Example Holdings LLC"
+        assert records[0]["san_dns_names"] == ["example.net"]
         provenance = records[0]["ctscout_attribution"]
         assert isinstance(provenance, dict)
+        assert provenance["api_version"] == api_version
+        assert provenance["cert_count"] == fixture["body"]["domains"][0]["cert_count"]
         assert provenance["is_top_org_for_apex"] is True
         assert provenance["apex_contested"] is True
         assert provenance["apex_bulk_infra"] is False
         assert provenance["dns_verified"] is True
-        # A contested argmax is still a volume guess, even with 50,000 certs.
+        # A high certificate count cannot establish ownership of a contested apex.
         assert provenance["cert_volume_attribution_safe"] is False
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("api_version", [None, "2026-07-12"])
+    @pytest.mark.parametrize("api_version", _REVIEWED_API_VERSIONS)
+    async def test_empty_response_accepts_null_snapshot(self, api_version: str) -> None:
+        fixture = _load_scan_fixture(api_version)
+        source = CTScoutRemoteSource(ScoutConfig(ctscout_api_key="ds_free_test"))
+        mock_client = _make_httpx_mock(
+            fixture["empty_body"],
+            api_version=fixture["headers"]["X-API-Version"],
+        )
+
+        with patch(
+            "domain_scout.sources.ctscout_remote.httpx.AsyncClient",
+            return_value=mock_client,
+        ):
+            assert await source.search_by_org("Example Holdings") == []
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("api_version", [None, "2026-11-03", "2099-01-01"])
     async def test_missing_or_unreviewed_api_version_fails_closed(
         self, api_version: str | None
     ) -> None:
@@ -231,7 +267,85 @@ class TestCTScoutRemoteSource:
                 "domain_scout.sources.ctscout_remote.httpx.AsyncClient",
                 return_value=mock_client,
             ),
-            pytest.raises(CTScoutSchemaError, match="X-API-Version"),
+            pytest.raises(CTScoutSchemaError, match="X-API-Version") as error,
+        ):
+            await source.search_by_org("Goldman Sachs")
+
+        assert (api_version or "missing") in str(error.value)
+        assert all(version in str(error.value) for version in _REVIEWED_API_VERSIONS)
+
+    @pytest.mark.asyncio
+    async def test_retired_worker_contract_fixture_fails_closed(self) -> None:
+        fixture = _load_scan_fixture("2026-07-11")
+        source = CTScoutRemoteSource(ScoutConfig(ctscout_api_key="ds_free_test"))
+        mock_client = _make_httpx_mock(
+            fixture["body"],
+            api_version=fixture["headers"]["X-API-Version"],
+        )
+
+        with (
+            patch(
+                "domain_scout.sources.ctscout_remote.httpx.AsyncClient",
+                return_value=mock_client,
+            ),
+            pytest.raises(CTScoutSchemaError, match="X-API-Version") as error,
+        ):
+            await source.search_by_org("Dominator")
+
+        assert "2026-07-11" in str(error.value)
+        assert all(version in str(error.value) for version in _REVIEWED_API_VERSIONS)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("response_kind", ["body", "empty_body", "semantic_body"])
+    async def test_missing_snapshot_fails_closed(self, response_kind: str) -> None:
+        fixture = _load_scan_fixture(CTSCOUT_API_VERSION)
+        source = CTScoutRemoteSource(ScoutConfig(ctscout_api_key="ds_free_test"))
+        payload = fixture[response_kind]
+        del payload["snapshot"]
+        mock_client = _make_httpx_mock(payload)
+
+        with (
+            patch(
+                "domain_scout.sources.ctscout_remote.httpx.AsyncClient",
+                return_value=mock_client,
+            ),
+            pytest.raises(CTScoutSchemaError, match="snapshot"),
+        ):
+            await source.search_by_org("Example Holdings")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "snapshot", [False, 20260910, {}, [], "", "2026-02-29", "2026-9-10", "20260910"]
+    )
+    async def test_invalid_snapshot_fails_closed(self, snapshot: object) -> None:
+        fixture = _load_scan_fixture(CTSCOUT_API_VERSION)
+        source = CTScoutRemoteSource(ScoutConfig(ctscout_api_key="ds_free_test"))
+        payload = fixture["body"]
+        payload["snapshot"] = snapshot
+        mock_client = _make_httpx_mock(payload, api_version=fixture["headers"]["X-API-Version"])
+
+        with (
+            patch(
+                "domain_scout.sources.ctscout_remote.httpx.AsyncClient",
+                return_value=mock_client,
+            ),
+            pytest.raises(CTScoutSchemaError, match="snapshot"),
+        ):
+            await source.search_by_org("Example Holdings")
+
+    @pytest.mark.asyncio
+    async def test_unreviewed_response_field_fails_closed(self) -> None:
+        source = CTScoutRemoteSource(ScoutConfig(ctscout_api_key="ds_free_test"))
+        payload = _body([_domain()])
+        payload["future_response_field"] = "review me"
+        mock_client = _make_httpx_mock(payload)
+
+        with (
+            patch(
+                "domain_scout.sources.ctscout_remote.httpx.AsyncClient",
+                return_value=mock_client,
+            ),
+            pytest.raises(CTScoutSchemaError, match="future_response_field"),
         ):
             await source.search_by_org("Goldman Sachs")
 
@@ -266,24 +380,33 @@ class TestCTScoutRemoteSource:
             await source.search_by_org("Goldman Sachs")
 
     @pytest.mark.asyncio
-    async def test_semantic_fallback_is_explicitly_unsupported(self) -> None:
+    @pytest.mark.parametrize(
+        ("field", "value"), [("cert_count", True), ("cert_count", -1), ("dns_verified", "true")]
+    )
+    async def test_invalid_attribution_field_fails_closed(self, field: str, value: object) -> None:
+        fixture = _load_scan_fixture(CTSCOUT_API_VERSION)
+        source = CTScoutRemoteSource(ScoutConfig(ctscout_api_key="ds_free_test"))
+        payload = fixture["body"]
+        payload["domains"][0][field] = value
+        mock_client = _make_httpx_mock(payload, api_version=fixture["headers"]["X-API-Version"])
+
+        with (
+            patch(
+                "domain_scout.sources.ctscout_remote.httpx.AsyncClient",
+                return_value=mock_client,
+            ),
+            pytest.raises(CTScoutSchemaError, match=field),
+        ):
+            await source.search_by_org("Example Holdings")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("api_version", _REVIEWED_API_VERSIONS)
+    async def test_semantic_fallback_is_explicitly_unsupported(self, api_version: str) -> None:
+        fixture = _load_scan_fixture(api_version)
         source = CTScoutRemoteSource(ScoutConfig(ctscout_api_key="ds_free_test"))
         mock_client = _make_httpx_mock(
-            {
-                "domains": [],
-                "total": 0,
-                "source": "warehouse",
-                "match_type": "semantic",
-                "org_match_strategy": "semantic",
-                "empty_reason": "semantic_offered",
-                "candidates": [
-                    {
-                        "org": "Goldman Sachs Group, Inc.",
-                        "similarity": 0.91,
-                        "top_apex_domain": "goldmansachs.com",
-                    }
-                ],
-            }
+            fixture["semantic_body"],
+            api_version=fixture["headers"]["X-API-Version"],
         )
 
         with (
@@ -296,7 +419,7 @@ class TestCTScoutRemoteSource:
                 match="corroborate",
             ),
         ):
-            await source.search_by_org("Goldman")
+            await source.search_by_org("Example Services")
 
     @pytest.mark.asyncio
     async def test_nonempty_none_match_fails_closed(self) -> None:

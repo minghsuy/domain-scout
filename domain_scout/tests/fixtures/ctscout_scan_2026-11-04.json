@@ -1,0 +1,56 @@
+{
+  "fixture_origin": "Synthetic /scan responses for public contract 2026-11-04",
+  "headers": {
+    "X-API-Version": "2026-11-04",
+    "X-Tier": "pro"
+  },
+  "body": {
+    "domains": [
+      {
+        "org": "Example Holdings LLC",
+        "apex_domain": "example.net",
+        "cert_count": 5000,
+        "subdomain_count": 12,
+        "first_seen": "2026-01-01",
+        "last_seen": "2026-11-02",
+        "is_top_org_for_apex": true,
+        "apex_contested": true,
+        "apex_bulk_infra": false,
+        "dns_verified": true
+      }
+    ],
+    "total": 1,
+    "truncated": false,
+    "source": "warehouse",
+    "match_type": "exact",
+    "org_match_strategy": "substring",
+    "snapshot": "2026-11-03"
+  },
+  "empty_body": {
+    "domains": [],
+    "total": 0,
+    "truncated": false,
+    "source": "warehouse",
+    "match_type": "none",
+    "org_match_strategy": "none",
+    "empty_reason": "dv_or_absent",
+    "snapshot": null
+  },
+  "semantic_body": {
+    "domains": [],
+    "total": 0,
+    "truncated": false,
+    "source": "warehouse",
+    "match_type": "semantic",
+    "org_match_strategy": "semantic",
+    "empty_reason": "semantic_offered",
+    "candidates": [
+      {
+        "org": "Example Services LLC",
+        "similarity": 0.91,
+        "top_apex_domain": "example.org"
+      }
+    ],
+    "snapshot": "2026-11-03"
+  }
+}
