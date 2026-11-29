@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import date
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -13,7 +14,10 @@ if TYPE_CHECKING:
 
 log = structlog.get_logger()
 
-CTSCOUT_API_VERSION = "2026-07-11"
+CTSCOUT_API_VERSION = "2026-11-04"
+# Reviewed explicitly: the same /scan shape, with versioned count/flag semantics.
+# See docs/ctscout-remote-contract.md before adding another version.
+_SUPPORTED_API_VERSIONS = frozenset({"2026-09-11", CTSCOUT_API_VERSION})
 
 _RESPONSE_FIELDS = frozenset(
     {
@@ -26,6 +30,7 @@ _RESPONSE_FIELDS = frozenset(
         "match_type",
         "org_match_strategy",
         "empty_reason",
+        "snapshot",
     }
 )
 _DOMAIN_FIELDS = frozenset(
@@ -70,17 +75,34 @@ def _require_count(row: Mapping[str, object], field: str) -> int:
     return value
 
 
+def _validate_snapshot(data: Mapping[str, object]) -> None:
+    if "snapshot" not in data:
+        raise CTScoutSchemaError("CTScout response is missing 'snapshot'")
+    snapshot = data["snapshot"]
+    # null is an explicit unknown date, never evidence of a current snapshot.
+    if snapshot is None:
+        return
+    if isinstance(snapshot, str):
+        try:
+            if date.fromisoformat(snapshot).isoformat() == snapshot:
+                return
+        except ValueError:
+            pass
+    raise CTScoutSchemaError("CTScout response field 'snapshot' must be YYYY-MM-DD or null")
+
+
 def _validate_response(
     api_version: str | None,
     data: Any,
     *,
     organization_query: bool,
 ) -> tuple[list[Mapping[str, object]], str, str]:
-    if api_version != CTSCOUT_API_VERSION:
+    if api_version not in _SUPPORTED_API_VERSIONS:
         shown = api_version if api_version is not None else "missing"
         raise CTScoutSchemaError(
             "Unsupported CTScout X-API-Version "
-            f"{shown!r}; this adapter requires {CTSCOUT_API_VERSION!r}"
+            f"{shown!r}; this adapter requires one of: "
+            + ", ".join(sorted(_SUPPORTED_API_VERSIONS))
         )
     if not isinstance(data, Mapping):
         raise CTScoutSchemaError("CTScout response body must be a JSON object")
@@ -91,6 +113,8 @@ def _validate_response(
             "CTScout response contains unreviewed fields: "
             + ", ".join(sorted(str(field) for field in unknown_response_fields))
         )
+
+    _validate_snapshot(data)
 
     match_type = data.get("match_type")
     if not isinstance(match_type, str) or match_type not in _MATCH_TYPES:
