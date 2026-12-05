@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from domain_scout.config import ScoutConfig
@@ -73,3 +75,30 @@ class TestScoutConfig:
         assert data["org_match_threshold"] == 0.123
         assert "dns_nameservers" in data
         assert "guess_tlds" in data
+
+    @pytest.mark.parametrize(
+        ("api_key", "expected"),
+        [("ds_free_SENTINEL", "set"), (None, None), ("", None), (" \t", "set")],
+    )
+    def test_to_dict_redacts_api_key(self, api_key: str | None, expected: str | None) -> None:
+        """Audit snapshots record credential presence without changing the live key."""
+        config = ScoutConfig(ctscout_api_key=api_key, total_timeout=123)
+
+        data = config.to_dict()
+
+        assert data["ctscout_api_key"] in ("set", None)
+        assert data["ctscout_api_key"] == expected
+        assert "ds_free_SENTINEL" not in json.dumps(data)
+        assert data["total_timeout"] == 123
+        assert config.ctscout_api_key == api_key
+
+    def test_to_dict_redacts_by_field(self) -> None:
+        """Redacting a key must not rewrite matching text in unrelated audit settings."""
+        sentinel = "ds_free_SENTINEL"
+        url = f"https://{sentinel}.example.test"
+        config = ScoutConfig(ctscout_api_key=sentinel, ctscout_api_url=url)
+
+        data = config.to_dict()
+
+        assert data["ctscout_api_key"] == "set"
+        assert data["ctscout_api_url"] == url

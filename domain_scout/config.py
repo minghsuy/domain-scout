@@ -125,8 +125,10 @@ class ScoutConfig:
     include_non_resolving: bool = False
 
     def to_dict(self) -> dict[str, object]:
-        """Serialize config to a plain dict for audit snapshots."""
-        return dataclasses.asdict(self)
+        """Serialize an audit snapshot with credentials recorded only as presence markers."""
+        snapshot = dataclasses.asdict(self)
+        snapshot["ctscout_api_key"] = "set" if self.ctscout_api_key else None
+        return snapshot
 
     @classmethod
     def from_profile(cls, profile: ProfileName, **overrides: object) -> ScoutConfig:
