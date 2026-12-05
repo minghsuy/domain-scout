@@ -102,3 +102,12 @@ class TestScoutConfig:
 
         assert data["ctscout_api_key"] == "set"
         assert data["ctscout_api_url"] == url
+
+    def test_repr_omits_api_key(self) -> None:
+        """A traceback or log that reprs the config must not print the credential."""
+        sentinel = "ds_free_SENTINEL"
+        config = ScoutConfig(ctscout_api_key=sentinel)
+
+        assert sentinel not in repr(config)
+        assert sentinel not in str(config)
+        assert config.ctscout_api_key == sentinel

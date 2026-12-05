@@ -111,7 +111,8 @@ class ScoutConfig:
     gleif_max_subsidiaries: int = 5
 
     # --- CTScout remote API ---
-    ctscout_api_key: str | None = None
+    # repr=False: a repr in a traceback or log must not print the credential
+    ctscout_api_key: str | None = field(default=None, repr=False)
     ctscout_api_url: str = "https://ctscout.dev"
 
     # --- Discovery mode ---
