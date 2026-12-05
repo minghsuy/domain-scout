@@ -111,7 +111,8 @@ class ScoutConfig:
     gleif_max_subsidiaries: int = 5
 
     # --- CTScout remote API ---
-    ctscout_api_key: str | None = None
+    # repr=False: a repr in a traceback or log must not print the credential
+    ctscout_api_key: str | None = field(default=None, repr=False)
     ctscout_api_url: str = "https://ctscout.dev"
 
     # --- Discovery mode ---
@@ -125,8 +126,10 @@ class ScoutConfig:
     include_non_resolving: bool = False
 
     def to_dict(self) -> dict[str, object]:
-        """Serialize config to a plain dict for audit snapshots."""
-        return dataclasses.asdict(self)
+        """Serialize an audit snapshot with credentials recorded only as presence markers."""
+        snapshot = dataclasses.asdict(self)
+        snapshot["ctscout_api_key"] = "set" if self.ctscout_api_key else None
+        return snapshot
 
     @classmethod
     def from_profile(cls, profile: ProfileName, **overrides: object) -> ScoutConfig:

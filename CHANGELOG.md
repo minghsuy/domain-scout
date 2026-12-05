@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Config audit snapshots now record `ctscout_api_key` as `"set"` or `null`
+  instead of the credential value, preventing CTScout API keys from appearing
+  in new scan results and CLI/API JSON output. Empty keys are recorded as
+  `null`; non-empty keys, including whitespace, are recorded as `"set"`. (#228)
 - The keyed CTScout remote adapter now accepts the reviewed `2026-09-11`
   and current `2026-11-04` `/scan` contracts, including the required nullable
   warehouse `snapshot` date. It still rejects old/unknown versions, unreviewed

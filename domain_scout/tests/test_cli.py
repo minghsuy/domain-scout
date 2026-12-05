@@ -15,9 +15,11 @@ import pytest
 from typer.testing import CliRunner
 
 from domain_scout.cli import app
+from domain_scout.config import ScoutConfig
 from domain_scout.models import (
     DeltaReport,
     DeltaSummary,
+    ScoutResult,
 )
 from domain_scout.tests.conftest import mock_result as _mock_result
 
@@ -105,6 +107,33 @@ class TestScoutCommand:
             assert result.exit_code == 0
             data = json.loads(result.stdout)
             assert data["entity"]["company_name"] == "TestCorp"
+
+    def test_scout_json_redacts_api_key(self, runner: CliRunner) -> None:
+        """The CLI serializes a real config snapshot without exposing the environment key."""
+        sentinel = "ds_free_SENTINEL"
+        with patch("domain_scout.cli.Scout") as mock_scout_cls:
+            instance = mock_scout_cls.return_value
+
+            def discover(**kwargs: object) -> ScoutResult:
+                config = mock_scout_cls.call_args.kwargs["config"]
+                assert isinstance(config, ScoutConfig)
+                assert config.ctscout_api_key == sentinel
+                scan = _mock_result()
+                scan.run_metadata.config = config.to_dict()
+                return scan
+
+            instance.discover.side_effect = discover
+
+            result = runner.invoke(
+                app,
+                ["scout", "--name", "TestCorp", "-o", "json"],
+                env={"CTSCOUT_API_KEY": sentinel},
+            )
+
+            assert result.exit_code == 0, result.output
+            assert sentinel not in result.output
+            data = json.loads(result.stdout)
+            assert data["run_metadata"]["config"]["ctscout_api_key"] == "set"
 
     def test_scout_keyboard_interrupt(self, runner: CliRunner) -> None:
         """Test handling of KeyboardInterrupt."""
