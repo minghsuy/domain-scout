@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   warehouse `snapshot` date. It still rejects old/unknown versions, unreviewed
   fields, and semantic suggestions. Counts and attribution flags retain their
   source contract version in evidence; see the
-  [contract review checklist](docs/ctscout-remote-contract.md). (#216)
+  [contract review checklist](https://minghsuy.github.io/domain-scout/ctscout-remote-contract/). (#216)
 - Contract notes clarify that `2026-11-04` distinct counts require a completed
   full resync; old running totals remain until then. Synthetic fixture provenance
   uses only public contract version identifiers. (#216)
