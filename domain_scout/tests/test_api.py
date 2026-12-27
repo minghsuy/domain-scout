@@ -62,6 +62,9 @@ class TestHealth:
         assert data["status"] == "ok"
         assert "version" in data
 
+    def test_path_with_a_line_break_is_another_path(self, client: TestClient) -> None:
+        assert client.get("/health%0A").status_code == 404
+
 
 class TestReady:
     def test_ready_ok(self, client: TestClient) -> None:
@@ -121,6 +124,15 @@ class TestScan:
         )
         # Pydantic validates ProfileName literal → 422
         assert resp.status_code == 422
+
+    @pytest.mark.parametrize("headers", [{}, {"Content-Type": ""}])
+    def test_scan_needs_a_content_type(
+        self, client: TestClient, mock_discover: AsyncMock, headers: dict[str, str]
+    ) -> None:
+        # Browsers send such a request to another site without asking that site first.
+        body = b'{"entity": {"company_name": "Acme Corp"}}'
+        assert client.post("/scan", content=body, headers=headers).status_code == 422
+        mock_discover.assert_not_awaited()
 
     def test_scan_with_timeout(self, client: TestClient, mock_discover: AsyncMock) -> None:
         resp = client.post(

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- The locked versions, which the Dockerfile installs, move to FastAPI 0.168 and
+  Starlette 1.11. The REST API now refuses a JSON body without a `Content-Type`
+  header with 422; send `Content-Type: application/json`. An installation from
+  PyPI already does this with FastAPI 0.132 or later.
+
+### Security
+- With these versions, a path that ends in a line break, such as `/health%0A`,
+  no longer reaches the route without it. This matters behind a proxy that
+  filters by path.
+
 ### Fixed
 - Config audit snapshots now record `ctscout_api_key` as `"set"` or `null`
   instead of the credential value, preventing CTScout API keys from appearing
