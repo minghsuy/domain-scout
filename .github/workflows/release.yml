@@ -40,7 +40,7 @@ jobs:
           prune-cache: true
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
-          python-version: "3.12"
+          python-version: "3.15"
       - run: uv sync --all-groups --all-extras
       - run: uv run ruff check domain_scout/ .github/release_preflight.py
       - run: uv run ruff format --check domain_scout/ .github/release_preflight.py
@@ -57,7 +57,7 @@ jobs:
           prune-cache: true
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
-          python-version: "3.12"
+          python-version: "3.15"
       - run: uv sync --all-groups --all-extras
       - run: uv run mypy domain_scout/ .github/release_preflight.py
 
@@ -73,7 +73,7 @@ jobs:
           prune-cache: true
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
-          python-version: "3.12"
+          python-version: "3.15"
       - run: uv sync --all-groups --all-extras
       - run: uv run pytest domain_scout/tests -m "not integration" -v
 
@@ -89,7 +89,7 @@ jobs:
           prune-cache: true
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
-          python-version: "3.12"
+          python-version: "3.15"
       - run: uv build
       - run: uvx twine check dist/*
       - name: Smoke-test built wheel
